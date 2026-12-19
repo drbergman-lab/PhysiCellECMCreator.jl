@@ -54,7 +54,7 @@ function initializeDataFrame(config_dict::Dict{String,Float64})
     end
     x = repeat(coords[1]; outer=length(coords[2]))
     y = repeat(coords[2]; inner=length(coords[1]))
-    z = "z" in keys(config_dict) ? config_dict["z0"] : 0.0
+    z = get(config_dict, "z0", 0.0)
     n = length(x)
     return DataFrame(x=x, y=y, z=z, ecm_density=zeros(Float64, n), ecm_orientation_x=zeros(Float64, n), ecm_orientation_y=zeros(Float64, n), is_missing=trues(n))
 end
@@ -228,12 +228,48 @@ function parseEllipseParameters(patch::XMLElement)
     return EllipticalECM((x0, y0), (a, b), θ, thickness)
 end
 
+const pi_multiple_regex = r"^([+-]?)\s*(\d+\.?\d*|\.\d+)?\s*\*?\s*(?:pi|π)\s*(?:/\s*(\d+\.?\d*|\.\d+))?$"
+
+"""
+    parsePiMultiple(s)
+
+Parse a rotation written as a multiple of pi, e.g. `pi`, `-pi/2`, `2pi/3`, `2*pi/3`, `0.5pi`, or `π/6`, into radians without evaluating it as code.
+
+Throws an `ArgumentError` for anything else.
+"""
+function parsePiMultiple(s::AbstractString)
+    m = match(pi_multiple_regex, s)
+    if isnothing(m)
+        throw(ArgumentError("""
+        The rotation "$(s)" contains pi or π but could not be parsed.
+        Accepted forms are an optional sign and coefficient, pi or π, and an optional divisor, e.g.
+            <rotation>pi/6</rotation>, <rotation>-2pi/3</rotation>, <rotation>0.5*π</rotation>
+        Alternatively, give the rotation in degrees:
+            <rotation units="deg">30</rotation>
+        """))
+    end
+    sign = m[1] == "-" ? -1.0 : 1.0
+    coefficient = isnothing(m[2]) ? 1.0 : parse(Float64, m[2])
+    denominator = isnothing(m[3]) ? 1.0 : parse(Float64, m[3])
+    denominator == 0 && throw(ArgumentError("The rotation \"$(s)\" divides by zero."))
+    return sign * coefficient * π / denominator
+end
+
+"""
+    parseRotation(patch)
+
+Parse the optional `rotation` element of `patch` into radians (0 if absent).
+
+The value is in degrees by default and in radians if it contains `pi` or `π`.
+A `units` attribute starting with `rad` makes the units radians; any other `units` value means degrees, and using `pi` with degrees is an error.
+Multiples of pi are parsed with [`parsePiMultiple`](@ref), never evaluated as code.
+"""
 function parseRotation(patch::XMLElement)
     rotation_element = find_element(patch, "rotation")
     if isnothing(rotation_element)
         return 0.0
     end
-    θ = content(rotation_element)
+    θ = strip(content(rotation_element))
     units = attribute(rotation_element, "units")
     uses_pi = contains(θ, "pi") || contains(θ, "π")
     if isnothing(units)
@@ -251,19 +287,7 @@ function parseRotation(patch::XMLElement)
         return parse(Float64, θ) * pi / 180
     end
     if uses_pi
-        try
-            return eval(Meta.parse(θ))
-        catch e
-            println("""
-            Error: the rotation ($θ) had pi or π but could not be parsed as a number.
-            Try, for example,
-                <rotation>π/6</rotation>
-            Also, you can specify the units as degrees:
-                <rotation units="deg">30</rotation>
-            """
-            )
-            rethrow(e)
-        end
+        return parsePiMultiple(θ)
     end
     return parse(Float64, θ)
 end
