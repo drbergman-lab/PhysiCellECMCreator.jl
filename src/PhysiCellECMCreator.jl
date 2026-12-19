@@ -185,6 +185,7 @@ function parsePatch(::Type{EllipseWithShellPatch}, patch::XMLElement, config_dic
     for (tag, content_) in [("x0", e.center[1]), ("y0", e.center[2]), ("a", e.axes[1]), ("b", e.axes[2]), ("rotation", e.rotation)]
         new_element = new_child(interior_element, tag)
         set_content(new_element, string(content_))
+        tag == "rotation" && set_attribute(new_element, "units", "rad") #! e.rotation is already in radians
     end
     interior_df = @view df[positions.==:inside, :]
     parseEllipticalDiscPatch!(interior_df, interior_element; check_coords=false)
@@ -194,6 +195,7 @@ function parsePatch(::Type{EllipseWithShellPatch}, patch::XMLElement, config_dic
     for (tag, content_) in [("x0", e.center[1]), ("y0", e.center[2]), ("a", e.axes[1] + e.thickness), ("b", e.axes[2] + e.thickness), ("rotation", e.rotation), ("thickness", e.thickness)]
         new_element = new_child(shell_element, tag)
         set_content(new_element, string(content_))
+        tag == "rotation" && set_attribute(new_element, "units", "rad") #! e.rotation is already in radians
     end
     shell_df = @view df[positions.==:thickness, :]
     parseEllipsePatch!(shell_df, shell_element; check_coords=false)

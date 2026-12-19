@@ -159,6 +159,41 @@ end
     @test !isfile(marker)
 end
 
+@testset "ellipse with shell uses the rotation for the shell orientation" begin
+    # 61 x 61 grid of voxel centers at -600, -580, ..., 600 so that voxel centers sit on both axes
+    config = Dict("x_min" => -610.0, "x_max" => 610.0, "y_min" => -610.0, "y_max" => 610.0, "dx" => 20.0, "dy" => 20.0)
+    # rotating by pi/2 puts the long axis (a) along y: the interior is x^2/200^2 + y^2/400^2 <= 1
+    xml_string = """
+    <ic_ecm>
+        <layer ID="1">
+            <patch_collection type="ellipse_with_shell">
+                <patch ID="1">
+                    <x0>0.0</x0><y0>0.0</y0><a>400.0</a><b>200.0</b><rotation>pi/2</rotation><thickness>100.0</thickness>
+                    <interior><density>0.1</density><orientation>random</orientation><anisotropy>0.0</anisotropy></interior>
+                    <shell><density>0.5</density><orientation>perpendicular</orientation><anisotropy>1.0</anisotropy></shell>
+                    <exterior><density>0.9</density><orientation>random</orientation><anisotropy>0.0</anisotropy></exterior>
+                </patch>
+            </patch_collection>
+        </layer>
+    </ic_ecm>
+    """
+    df = generateFromXMLString(xml_string; config=config)
+    @test df.ecm_density[findRow(df, 0.0, 0.0)] == 0.1
+    @test df.ecm_density[findRow(df, 0.0, 560.0)] == 0.9
+
+    # in the shell on the short axis, perpendicular fibers point along x
+    row = findRow(df, 260.0, 0.0)
+    @test df.ecm_density[row] == 0.5
+    @test isapprox(abs(df.ecm_orientation_x[row]), 1.0; atol=1e-4)
+    @test abs(df.ecm_orientation_y[row]) < 1e-4
+
+    # in the shell on the long axis, perpendicular fibers point along y
+    row = findRow(df, 0.0, 440.0)
+    @test df.ecm_density[row] == 0.5
+    @test abs(df.ecm_orientation_x[row]) < 1e-4
+    @test isapprox(abs(df.ecm_orientation_y[row]), 1.0; atol=1e-4)
+end
+
 @testset "supported patch types and elements" begin
     @test PhysiCellECMCreator.supportedPatchTypes() == ["everywhere", "ellipse", "elliptical_disc", "ellipse_with_shell"]
     elements = PhysiCellECMCreator.supportedPatchTextElements.(PhysiCellECMCreator.supportedPatchTypes())
